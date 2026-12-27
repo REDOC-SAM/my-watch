@@ -24,7 +24,8 @@ private val BUZZES = listOf(
     Triple(Nudge.BRIEF, "Morning brief", "Your sleep and how hard to train, once you’re up"),
     Triple(Nudge.REST, "Rest by heart rate", "In a workout: go when you’ve recovered"),
     Triple(Nudge.STEPS, "Evening steps", "After 8 pm, only when a short walk is enough"),
-    Triple(Nudge.BED, "Bedtime", "Half an hour before you should sleep"),
+    Triple(Nudge.BED, "Bedtime", "Half an hour before: up at 6 on gym days, or by your alarm"),
+    Triple(Nudge.EVENTS, "Calendar", "Ten minutes before an event, and an earlier bedtime before an early one"),
     Triple(Nudge.MONEY, "Left to spend", "With every payment"))
 
 /** The watch itself: battery, find, notifications, payments and its settings. Settings only ever show what the watch says. */
@@ -85,7 +86,20 @@ private val BUZZES = listOf(
         }
         Panel {
             Title(R.drawable.ic_watch, Rose, "Smart buzzes"); Gap(6)
-            for ((key, name, note) in BUZZES) { var on by remember { mutableStateOf(Nudge.on(a, key)) }; Toggle(name, note, on, true) { on = it; Nudge.set(a, key, it) } }
+            for ((key, name, note) in BUZZES) { var on by remember(Live.calendar) { mutableStateOf(Nudge.on(a, key) && (key != Nudge.EVENTS || Agenda.allowed(a))) }; Toggle(name, note, on, true) { if (key == Nudge.EVENTS && it && !Agenda.allowed(a)) a.askCalendar() else on = it; Nudge.set(a, key, it) } }
+        }
+        Panel {
+            Title(R.drawable.ic_call, Teal, "Phone calls"); Gap(6)
+            var on by remember { mutableStateOf(Nudge.on(a, Nudge.CALLS)) }
+            Toggle("Calls on my watch", "Phone and WhatsApp. The red button quiets your watch and phone, the call goes on. The watch stops by itself after 10 seconds.", on, true) { on = it; a.setCalls(it) }
+            AnimatedVisibility(on) {
+                Column {
+                    if (Live.callNote.isNotEmpty()) Quiet(Live.callNote, Modifier.padding(top = 4.dp))
+                    Gap(12)
+                    if (!Live.callsAllowed) Button({ a.askCalls() }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Allow calls") }
+                    else FilledTonalButton({ a.practiceCall() }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = Live.ready, colors = plain()) { Text("Try a practice call") }
+                }
+            }
         }
         Panel {
             Title(R.drawable.ic_payments, Teal, "Payments")

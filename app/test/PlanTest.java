@@ -6,6 +6,7 @@ import java.util.*;
 public class PlanTest {
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     static Plan.Lift l(double kg, int reps) { Plan.Lift x = new Plan.Lift(); x.kind = Plan.WEIGHT; x.kg = kg; x.reps = reps; return x; }
+    static Plan.Past past(java.time.LocalDate d, String plan, java.time.ZoneId z) { Plan.Past p = new Plan.Past(); p.start = d.atTime(6, 15).atZone(z).toEpochSecond(); p.plan = plan; return p; }
     public static void main(String[] a) {
         int[] sets = {17, 16, 17, 17, 16, 18}; int n = 0;
         for (String k : Plan.KEYS) {
@@ -29,6 +30,12 @@ public class PlanTest {
                 }
             }
         }
+        // a missed day moves on: week of Monday 1 March 2027
+        java.time.ZoneId z = java.time.ZoneId.of("Asia/Kolkata"); List<Plan.Past> past = new ArrayList<>(); java.time.LocalDate mon = java.time.LocalDate.of(2027, 3, 1);
+        past.add(past(mon.minusDays(3), "lower", z)); check("push".equals(Plan.due(mon, past, z)) && "push".equals(Plan.due(mon.plusDays(1), past, z)), "last week doesn't count; Monday missed");
+        past.add(past(mon.plusDays(1), "push", z)); check("push".equals(Plan.due(mon.plusDays(1), past, z)) && Plan.trained(mon.plusDays(1), past, z) && "pull".equals(Plan.due(mon.plusDays(2), past, z)), "done today stays, next is pull");
+        check(Plan.due(mon.plusDays(5), past, z) == null && Plan.open(mon.plusDays(5), past, z).equals(List.of("pull", "legs", "shupper", "lower")), "the weekend is for rest");
+        for (int i = 1; i < 5; i++) past.add(past(mon.plusDays(1), Plan.KEYS.get(i), z)); check(Plan.due(mon.plusDays(4), past, z) == null, "all five done: rest");
         check(Plan.usual(DayOfWeek.MONDAY).equals("push") && Plan.usual(DayOfWeek.FRIDAY).equals("lower") && Plan.usual(DayOfWeek.SUNDAY) == null, "week");
         Plan.Move bench = Plan.day("push", Map.of()).first(); check(bench.rest() == 90 && Plan.day("push", Map.of()).moves.get(4).rest() == 60, "rests"); check(Plan.day("push", Map.of("bench", 1)).moves.get(0).parts.get(5).how.startsWith("Dumbbell bench press"), "light set follows the swap"); check(Pulse.level(90, Plan.WARMUP, Plan.WALK, 23) == Pulse.NONE, "a warm-up has no colour");
         check(bench.amount().equals("4 \u00d7 6\u201310 reps"), bench.amount());

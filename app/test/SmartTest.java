@@ -8,7 +8,24 @@ public class SmartTest {
         if (!got.equals(want)) { bad++; System.out.println("WANT " + want + "\n GOT " + got + "\n     " + text); }
     }
     static void sms(String from, String text, String a, String b) { t(Smart.SMS, from, text, "", false, a, b); }
+    static void whatsappCalls() {
+        String[][] in = { // title, text, type, who, line
+            {"Asha", "Incoming voice call", "1", "Asha", "WhatsApp voice call"}, {"Asha", "Incoming video call", "0", "Asha", "WhatsApp video call"}, {"Incoming voice call", "Asha", "1", "Asha", "WhatsApp voice call"},
+            {"WhatsApp", "x", "1", "WhatsApp", "WhatsApp call"}, {"Incoming video call from Asha", "", "0", "Asha", "WhatsApp video call"}, {"Family", "Incoming group video call", "1", "Family", "WhatsApp video call"}};
+        for (String[] c : in) for (boolean call : new boolean[]{true, false}) {
+            Smart.Digest d = Smart.whatsappCall(c[0], c[1], Integer.parseInt(c[2]), call);
+            if (d == null || !d.title.equals(c[3]) || !d.body.equals(c[4]) || d.body.length() > 20) throw new AssertionError("incoming: " + c[0] + " / " + c[1] + " -> " + d);
+        }
+        for (String s : new String[]{"Calling\u2026", "Ringing\u2026", "Ringing...", "Calling", "Connecting\u2026", "Reconnecting\u2026", "Ongoing voice call", "Ongoing video call", "Outgoing voice call", "Call in progress"})
+            for (int type = 0; type < 3; type++) for (boolean call : new boolean[]{true, false})
+                if (Smart.whatsappCall("Asha", s, type, call) != Smart.NOT_RINGING || Smart.whatsappCall(s, "Asha", type, call) != Smart.NOT_RINGING) throw new AssertionError("must stay silent: " + s + " " + type);
+        if (Smart.whatsappCall("Asha", "Incoming voice call", 2, true) != Smart.NOT_RINGING) throw new AssertionError("picked up");
+        if (Smart.whatsappCall("Asha", "05:12", 0, true) != Smart.NOT_RINGING) throw new AssertionError("a running call");
+        for (String s : new String[]{"Missed voice call", "2 missed video calls", "Hello, call me", "Backup in progress"}) if (Smart.whatsappCall("Asha", s, 0, false) != null) throw new AssertionError("not a running call: " + s);
+        if (Smart.whatsappCall("Asha", "Missed voice call", 0, true) != null) throw new AssertionError("missed");
+    }
     public static void main(String[] x) {
+        whatsappCalls();
         String W = "com.whatsapp", I = "com.instagram.android", R = "\u20b9", D = " \u00b7 ";
         // the case this was made for: the code is on line 3 or later
         sms("VM-HDFCBK-S", "Dear Customer, for your online transaction of Rs. 2,499.00 at AMAZON PAY INDIA on HDFC Bank Card ending 4821, the One Time Password is 739204. It is valid for 10 minutes. Do not share this with anyone.", "HDFC Bank OTP", "\n739 204" + "\nfor " + R + "2,499");
@@ -59,6 +76,7 @@ public class SmartTest {
         t(W, "WhatsApp", "12 messages from 3 chats", "", false, null, null);
         t(W, "", "", "", false, null, null);
         if (!Smart.cut("abcdef", 4).equals("abc\u2026") || Smart.cut("ab\ud83d\ude00cd", 4).contains("\ud83d")) { bad++; System.out.println("cut"); }
+        for (String[] c : new String[][]{{"Asha \u2764\ufe0f", "Asha"}, {"", "Unknown number"}, {"Incoming call", "Unknown number"}, {"+91 98765 43210", "+91 98765 43210"}, {"Venkatanarasimha Rao Office", "Venkatanarasimha Ra\u2026"}}) { Smart.Digest d = Smart.call(c[0]); if (!d.title.equals(c[1]) || !d.body.equals("\nis calling")) { bad++; System.out.println("call: " + c[0] + " -> " + d); } }
         byte[][] n = Protocol.notification("HDFC Bank OTP", "\n739 204", 3, 244);
         if (n[0][8] != 0 || n[0][9] != 0x0a) { bad++; System.out.println("the line break must reach the watch"); }
         if (bad > 0) throw new AssertionError(bad + " smart text tests failed");

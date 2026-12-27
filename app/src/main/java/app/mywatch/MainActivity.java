@@ -82,6 +82,9 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
     void setTimeout(int i) { change(Protocol.setTimeout(Protocol.TIMEOUTS[i]), Protocol.ASK_TIMEOUT); }
     void setDnd(int i) { change(Protocol.setDnd(i, dndReply), Protocol.ASK_DND); }
     void setApp(String pkg, boolean on) { Listener.prefs(this).edit().putBoolean("on:" + pkg, on).apply(); showSmart(); }
+    void setCalls(boolean on) { Nudge.set(this, Nudge.CALLS, on); link.send(Protocol.callReminder(on)); if (on && !Ringing.allowed(this)) askCalls(); }
+    void askCalls() { requestPermissions(Ringing.NEEDS, 7); }
+    void practiceCall() { Ringing.practice(this); }
     void askTexts() { requestPermissions(new String[]{Manifest.permission.READ_SMS}, 4); }
     void sortPayments() {
         try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Settings.TRACKER_PAGE))); }
@@ -91,9 +94,10 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
     // when Android restarts this screen, the old copy stops after the new one started: it must only remove its own
     private final Runnable bodyDone = this::showBody, payDone = () -> { showPayments(); AppKt.load(this); };
 
-    @Override protected void onStart() { super.onStart(); Sync.onDone = bodyDone; Cloud.onDone = payDone; Cloud.fresh(this, false); showPayments(); link.setScreen(this); showBody(); Sync.ifOld(this, link); if (wantConnected) start(); }
-    @Override protected void onResume() { super.onResume(); showSmart(); }
-    @Override protected void onStop() { super.onStop(); if (Sync.onDone == bodyDone) Sync.onDone = null; if (Cloud.onDone == payDone) Cloud.onDone = null; main.removeCallbacks(reread); link.screenClosed(this); }
+    private final Ringing.News callNews = s -> live.setCallNote(s);
+    @Override protected void onStart() { super.onStart(); Ringing.news = callNews; Sync.onDone = bodyDone; Cloud.onDone = payDone; Cloud.fresh(this, false); showPayments(); link.setScreen(this); showBody(); Sync.ifOld(this, link); if (wantConnected) start(); }
+    @Override protected void onResume() { super.onResume(); showSmart(); live.setCallsAllowed(Ringing.allowed(this)); }
+    @Override protected void onStop() { super.onStop(); if (Ringing.news == callNews) Ringing.news = null; if (Sync.onDone == bodyDone) Sync.onDone = null; if (Cloud.onDone == payDone) Cloud.onDone = null; main.removeCallbacks(reread); link.screenClosed(this); }
 
     private void start() {
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) link.connect();
@@ -119,6 +123,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         live.setPayNote(s); live.setCanReadTexts(can);
     }
 
+    void askCalendar() { requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 6); }
     void askRides() { requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 3); }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
@@ -127,6 +132,16 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         if (code == 4) {
             if (r[0] != PackageManager.PERMISSION_GRANTED) Toast.makeText(this, "Allow \u201cSMS\u201d for My Watch in Settings to catch every payment.", Toast.LENGTH_LONG).show();
             Cloud.send(this); showPayments();
+            return;
+        }
+        if (code == 7) {
+            live.setCallsAllowed(Ringing.allowed(this));
+            if (!Ringing.allowed(this)) Toast.makeText(this, "Allow \u201cPhone\u201d and \u201cCall logs\u201d for My Watch in Settings to see calls on your watch.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (code == 6) {
+            if (r[0] == PackageManager.PERMISSION_GRANTED) { live.setCalendar(true); Nudge.begin(this); }
+            else Toast.makeText(this, "Allow \u201cCalendar\u201d for My Watch in Settings to get a buzz before events.", Toast.LENGTH_LONG).show();
             return;
         }
         if (code == 3) {

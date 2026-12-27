@@ -181,11 +181,13 @@ internal object Train {
 
     private fun endRest(calm: Boolean) { restTo = 0; resting = null; goAt = now; restOver(if (calm) heart else -1) }
 
+    private fun brief(m: Plan.Move) = Coach.line(m.name, if (m.kind == Plan.WEIGHT) kg else 0.0)
+
     private fun restOver(calm: Int) {
         val m = move ?: return
         buzz(500); tell()
-        if (calm > 0 && m.kind != Plan.WALK) link.notify("Go, heart at $calm", "\nSet ${done(m).size + 1} of ${m.sets}, ${m.name}" + if (m.kind == Plan.WEIGHT) ", ${Plan.kg(kg)} kg" else "", Protocol.ICON_OTHER)
-        else link.notify(if (m.kind == Plan.WALK) m.name else "Set ${done(m).size + 1} of ${m.sets}", if (m.kind == Plan.WALK) "" else m.name + if (m.kind == Plan.WEIGHT) ", ${Plan.kg(kg)} kg" else "", Protocol.ICON_OTHER)
+        if (calm > 0 && m.kind != Plan.WALK) link.notify("Go, heart at $calm", "\nSet ${done(m).size + 1} of ${m.sets}\n${brief(m)}", Protocol.ICON_OTHER)
+        else link.notify(if (m.kind == Plan.WALK) m.name else "Set ${done(m).size + 1} of ${m.sets}", if (m.kind == Plan.WALK) "" else "\n" + brief(m), Protocol.ICON_OTHER)
     }
 
     private fun buzz(ms: Long) = ctx.getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(VibrationEffect.createOneShot(ms, 255), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_back" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:baselineAligned="false">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+        <TextView android:id="@+id/steps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textStyle="bold" android:textSize="22sp" android:textColor="#E9ECEC" android:text="–" />
+        <ProgressBar android:id="@+id/bar" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="64dp" android:layout_height="6dp" android:layout_marginVertical="2dp" android:progressDrawable="@drawable/widget_bar" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/steps_note" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textSize="13sp" android:textColor="#A9B2B4" android:text="steps" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+        <TextView android:id="@+id/gym" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textStyle="bold" android:textSize="22sp" android:textColor="#FFB454" android:text="–" />
+        <TextView android:id="@+id/gym_note" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textSize="13sp" android:textColor="#A9B2B4" android:text="gym" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+        <TextView android:id="@+id/money" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textStyle="bold" android:textSize="22sp" android:textColor="#4FD39A" android:text="–" />
+        <TextView android:id="@+id/money_note" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:fontFamily="@font/rounded" android:textSize="13sp" android:textColor="#A9B2B4" android:text="left today" />
+    </LinearLayout>
+</LinearLayout>

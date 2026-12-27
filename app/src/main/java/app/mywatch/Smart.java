@@ -53,6 +53,29 @@ final class Smart {
         return new Digest(person.isEmpty() ? from : shortName(from), " " + strip(text, title));
     }
 
+    /** Who is calling. A name that says nothing counts as unknown. */
+    static Digest call(String who) { who = drawable(clean(who)).replace("<3", "").trim(); return new Digest(who.isEmpty() || who.equalsIgnoreCase("incoming call") ? "Unknown number" : cut(who, 20), "\nis calling"); }
+
+    // ---- WhatsApp calls. Its notification changes with every step: calling and ringing (you call someone), incoming, connecting, ongoing.
+
+    static final Digest NOT_RINGING = new Digest("", "");
+    private static final Pattern WA_IN = Pattern.compile("^incoming\\b.{0,20}?\\bcall\\b(?: from)?[:\\s]*", CI), WA_STEP = Pattern.compile("^(calling|ringing|connecting|reconnecting|dialing|dialling|on hold|call in progress|(ongoing|outgoing)\\b.*\\bcall)\\b", CI);
+
+    /** Null: not about a call going on (also a missed one). NOT_RINGING: a call, but not one coming in. Otherwise who is calling, and what to show below. type: Android's own, 1 = incoming, 2 = ongoing. */
+    static Digest whatsappCall(String title, String text, int type, boolean call) {
+        title = clean(title).trim(); text = clean(text).trim();
+        if ((title + " " + text).toLowerCase(Locale.ROOT).contains("missed")) return null;
+        boolean step = WA_STEP.matcher(text).find() || WA_STEP.matcher(title).find();
+        Matcher a = WA_IN.matcher(text), b = WA_IN.matcher(title); boolean inText = a.find(), inTitle = b.find();
+        if (!step && type != 2 && (inText || inTitle || type == 1)) {
+            String who = inTitle ? title.substring(b.end()) : title;
+            if (inTitle && who.isEmpty()) who = inText ? text.substring(a.end()) : text;
+            String all = (title + " " + text).toLowerCase(Locale.ROOT);
+            return new Digest(who.trim(), all.contains("video") ? "WhatsApp video call" : all.contains("voice") ? "WhatsApp voice call" : "WhatsApp call");
+        }
+        return step || call || type != 0 ? NOT_RINGING : null;
+    }
+
     // ---- emoji: this watch shows them as blanks
 
     private static final String[][] EMOJI = {{"laughing", "\ud83d\ude02\ud83e\udd23\ud83d\ude06\ud83d\ude05\ud83d\ude39"}, {"smile", "\ud83d\ude42\ud83d\ude0a\ud83d\ude00\ud83d\ude03\ud83d\ude04\ud83d\ude01\u263a"}, {"<3", "\u2764\u2665\ud83e\udde1\ud83d\udc9b\ud83d\udc9a\ud83d\udc99\ud83d\udc9c\ud83d\udda4\ud83d\udc95\ud83d\udc96"},

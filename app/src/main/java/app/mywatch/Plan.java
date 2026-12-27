@@ -141,6 +141,22 @@ final class Plan {
     /** Monday to Friday; null at the weekend, which is for rest. */
     static String usual(java.time.DayOfWeek d) { return d.getValue() <= 5 ? KEYS.get(d.getValue() - 1) : null; }
 
+    static java.time.LocalDate monday(java.time.LocalDate d) { return d.minusDays(d.getDayOfWeek().getValue() - 1); }
+    private static java.time.LocalDate day(Past p, java.time.ZoneId z) { return java.time.Instant.ofEpochSecond(p.start).atZone(z).toLocalDate(); }
+    static boolean trained(java.time.LocalDate today, List<Past> past, java.time.ZoneId z) { for (Past p : past) if (day(p, z).equals(today)) return true; return false; }
+    /** The five days of the week that weren't done yet, in order. */
+    static List<String> open(java.time.LocalDate today, List<Past> past, java.time.ZoneId z) {
+        List<String> l = new ArrayList<>(KEYS.subList(0, 5)); java.time.LocalDate m = monday(today);
+        for (Past p : past) if (!day(p, z).isBefore(m)) l.remove(p.plan);
+        return l;
+    }
+    /** What to train today: what was already done today, otherwise the first day of the week still open. So a missed day moves on instead of getting lost. Null: rest. */
+    static String due(java.time.LocalDate today, List<Past> past, java.time.ZoneId z) {
+        for (Past p : past) if (day(p, z).equals(today) && KEYS.contains(p.plan)) return p.plan;
+        if (usual(today.getDayOfWeek()) == null) return null;
+        List<String> l = open(today, past, z); return l.isEmpty() ? null : l.get(0);
+    }
+
     static String name(String key) { for (String[] d : DAYS) if (d[0].equals(key)) return d[1]; return "Workout"; }
 
     /** swaps: slot to the number of the version the user prefers. */

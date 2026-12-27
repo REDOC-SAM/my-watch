@@ -14,7 +14,7 @@ final class FaceData {
 
     /** The watch forgot or was told something else: the values go out again. */
     static void again(Context c) { shown = ""; soon(c, 3000); }
-    static void soon(Context c, long wait) { if (later != null) main.removeCallbacks(later); Context a = c.getApplicationContext(); later = () -> send(a); main.postDelayed(later, wait); }
+    static void soon(Context c, long wait) { if (later != null) main.removeCallbacks(later); Context a = c.getApplicationContext(); later = () -> send(a); main.postDelayed(later, wait); Widget.soon(a, wait + 500); }
 
     private static void send(Context c) {
         WatchLink link = WatchLink.get(c);
@@ -22,7 +22,7 @@ final class FaceData {
         if (!link.free()) { soon(c, 5000); return; }
         LocalDate today = LocalDate.now(); long from = today.atStartOfDay(ZoneId.systemDefault()).toEpochSecond();
         boolean done = !Store.get(c).workouts(from).isEmpty() || !Store.get(c).sessions(from).isEmpty();
-        String key = Plan.usual(today.getDayOfWeek()); Integer left = Cloud.leftToday(c);
+        ZoneId z = ZoneId.systemDefault(); String key = Plan.due(today, Store.get(c).sessions(Plan.monday(today).atStartOfDay(z).toEpochSecond()), z); Integer left = Cloud.leftToday(c);
         if (left == null) Cloud.fresh(c, false); // a new day: asks, and comes back here when the answer is in
         int picture = Protocol.facePicture(done, key, left), number = Protocol.faceNumber(left);
         if (picture < 0) return; // comes back here when the amount is in

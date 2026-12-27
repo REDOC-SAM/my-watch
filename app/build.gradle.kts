@@ -4,7 +4,7 @@ android {
     namespace = "app.mywatch"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "36.0.0"
-    defaultConfig { applicationId = "app.mywatch"; minSdk = 33; targetSdk = 35; versionCode = 40; versionName = "6.4"; androidResources { localeFilters += "en" } }
+    defaultConfig { applicationId = "app.mywatch"; minSdk = 33; targetSdk = 35; versionCode = 49; versionName = "7.3"; androidResources { localeFilters += "en" } }
     buildTypes { release { isMinifyEnabled = true; isShrinkResources = true; signingConfig = signingConfigs["debug"]; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro") } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -106,7 +106,7 @@ final class Sync {
     private static void finish(String problem) {
         running = false;
         Log.i("MyWatch", problem == null ? "history synced" : "history not finished: " + problem);
-        if (problem == null && context != null) Cloud.send(context);
+        if (problem == null && context != null) { Cloud.send(context); WatchLink.get(context).setClock(); Widget.soon(context, 1000); }
         List<Runnable> l = new ArrayList<>(waiting); waiting.clear(); for (Runnable r : l) r.run();
         if (onDone != null) onDone.run();
     }

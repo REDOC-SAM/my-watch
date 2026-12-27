@@ -14,12 +14,14 @@ runs a full gym session, explains your sleep, and puts a watch face of its own o
 |---|---|
 | **OTPs** | A bank text of four lines becomes `HDFC Bank OTP / 739 204 / for ₹2,499`, readable without opening it |
 | **Messages** | Chats lose the clutter: "Sent a reel by ..." is `[Reel]`, links are `[link]`, and emoji this watch can't draw become words |
+| **Calls** | Phone and WhatsApp calls on the watch's own call screen. The red button hushes watch and phone without cutting the call, and the watch stops buzzing by itself after ten seconds |
 | **Payments** | Reads what you paid from bank texts and buzzes once with the amount and what is left to spend today |
 | **Gym** | A five-day plan. Every day fits 45 minutes with a guided warm-up and cool-down, weights suggested from last time |
 | **Rest by heart rate** | A rest ends when your heart has calmed down, not when a fixed timer runs out |
 | **Sleep and steps** | Joins sleep the watch split into pieces, checks naps against heart rate, and keeps bike rides out of the step count |
 | **Coach** | A morning brief, a bedtime nudge, and "12 minutes of walking and today's goal is done" when that is really true |
 | **Trends** | Progress per exercise, sets per muscle, and an honest "too few days to say" when there is too little data |
+| **Calendar and widget** | A buzz ten minutes before an event, an earlier bedtime before an early one, and a home screen widget |
 | **Watch face** | Two time zones, steps, today's gym day and the money left, with a matching always-on screen |
 
 ## The watch face
@@ -56,8 +58,8 @@ The rules are plain Java without any Android in them, so they are tested on a la
 
 ## Rules it was built by
 
-1. **Never guess a command.** Every message the app can send was first seen going from the official app to the watch. `Protocol.isAllowed` refuses
-   everything else, and the tests try to get other messages past it. No firmware, reset or unpair commands exist in the code.
+1. **Never guess a command.** Every message the app can send was first seen going from the official app to the watch. Two for the call screen (close it,
+   hide its message button) come from how that app handles them, and were then tried on the watch. `Protocol.isAllowed` refuses everything else, and the tests try to get other messages past it. No firmware, reset or unpair commands exist in the code.
 2. **Messages stay on the phone.** Notification text is never stored or logged. To avoid repeats it keeps short fingerprints only.
 3. **The internet is off** until you enter your own tracker. One class uses it, and it sends payments and day totals, never message text.
 4. **No answer beats a wrong one.** Damaged data is dropped whole, and too little data gives no advice.
@@ -68,6 +70,8 @@ The rules are plain Java without any Android in them, so they are tested on a la
 - WhatsApp sends old notifications out again whenever a chat changes. Remembering them only in memory brings old messages back after a restart.
 - The always-on face lost its two biggest pictures when hour and minutes changed at once. Many small pictures work, a few big ones don't.
 - A file transfer loses pieces now and then. The watch says which one it wants, three times a second, so late repeats must be ignored.
+- The watch buzzes for as long as its call screen is open, even on Do Not Disturb. No message means "stop buzzing": closing the screen is what stops it.
+- Android lets a watch app hush one call (`HINT_HOST_DISABLE_CALL_EFFECTS`), with no extra permission and no volume to put back afterwards.
 - While a workout is paused on the watch it stops sending heart rate, which looks exactly like a lost connection.
 
 More in [docs/protocol.md](docs/protocol.md).

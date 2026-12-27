@@ -12,7 +12,7 @@ import java.util.*;
  * Wakes itself with a single alarm at a time, which costs next to nothing, and looks right away when the phone is unlocked in the morning.
  */
 public class Nudge extends BroadcastReceiver {
-    static final String REST = "rest", BRIEF = "brief", BED = "bed", STEPS = "steps", MONEY = "money";
+    static final String REST = "rest", BRIEF = "brief", BED = "bed", STEPS = "steps", MONEY = "money", EVENTS = "events", CALLS = "calls";
     private static final String TAG = "MyWatch";
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static BroadcastReceiver unlock;
@@ -34,13 +34,40 @@ public class Nudge extends BroadcastReceiver {
             } };
             c.registerReceiver(unlock, new IntentFilter(Intent.ACTION_USER_PRESENT));
         }
+        if (!watching && Agenda.allowed(c)) {
+            watching = true;
+            c.getContentResolver().registerContentObserver(android.provider.CalendarContract.CONTENT_URI, true, new android.database.ContentObserver(main) { @Override public void onChange(boolean self) { main.removeCallbacks(changed); main.postDelayed(changed, 5000); } });
+        }
+        changed = () -> plan(c);
         plan(c);
+    }
+    private static boolean watching; // the calendar
+    private static Runnable changed = () -> { };
+
+    /** The next event that hasn't been announced and starts soon enough to matter, or null. */
+    private static Agenda.Event next(Context c, long now, long until) {
+        if (!Agenda.on(c)) return null;
+        String told = prefs(c).getString("told", "");
+        for (Agenda.Event e : Agenda.starting(c, now, until)) if (!told.contains("|" + id(e) + "|")) return e;
+        return null;
+    }
+    private static String id(Agenda.Event e) { return Integer.toHexString(Objects.hash(e.start, e.title)); }
+
+    /** Buzzes for an event at its time. If the watch is away, WatchLink keeps it for two minutes. */
+    private static void events(Context c) {
+        long now = System.currentTimeMillis();
+        for (Agenda.Event e; (e = next(c, now, now + Agenda.BEFORE * 60_000L + 30_000)) != null; ) {
+            String told = prefs(c).getString("told", ""); if (told.length() > 600) told = told.substring(told.indexOf('|', 300));
+            prefs(c).edit().putString("told", (told.isEmpty() ? "|" : told) + id(e) + "|").apply();
+            buzz(WatchLink.get(c), EVENTS, Coach.event(e.title, Instant.ofEpochMilli(e.start).atZone(ZoneId.systemDefault()).toLocalTime(), Math.round((e.start - now) / 60000f)));
+        }
     }
 
     @Override public void onReceive(Context c, Intent i) {
         PendingResult r = goAsync(); boolean[] done = {false};
         Runnable end = () -> { if (!done[0]) { done[0] = true; r.finish(); } };
         main.postDelayed(end, 9000); // Android allows about ten seconds
+        try { events(c.getApplicationContext()); } catch (RuntimeException e) { Log.w(TAG, "calendar skipped: " + e.getClass().getSimpleName()); }
         check(c.getApplicationContext(), end);
     }
 
@@ -54,6 +81,8 @@ public class Nudge extends BroadcastReceiver {
         l.add(d.plusDays(1).atTime(0, 10));
         if (on(c, STEPS) && !sent(c, STEPS)) l.add(h >= 20 && now.toLocalTime().isBefore(LocalTime.of(21, 30)) ? now.plusMinutes(15) : d.atTime(20, 0));
         if (on(c, BED) && !sent(c, BED)) { l.add(d.atTime(20, 15)); String at = prefs(c).getString("bedAt", ""); if (at.startsWith(d.toString())) l.add(LocalDateTime.parse(at)); }
+        try { Agenda.Event e = next(c, System.currentTimeMillis(), System.currentTimeMillis() + 86400_000L); if (e != null) { LocalDateTime t = LocalDateTime.ofInstant(Instant.ofEpochMilli(e.start), ZoneId.systemDefault()).minusMinutes(Agenda.BEFORE); l.add(t.isAfter(now) ? t : now.plusSeconds(2)); } }
+        catch (RuntimeException e) { Log.w(TAG, "calendar not read: " + e.getClass().getSimpleName()); }
         for (LocalDateTime t : l) if (t.isAfter(now) && (next == null || t.isBefore(next))) next = t;
         PendingIntent p = PendingIntent.getBroadcast(c, 8, new Intent(c, Nudge.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         c.getSystemService(AlarmManager.class).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), p);
@@ -88,7 +117,7 @@ public class Nudge extends BroadcastReceiver {
         }
         if (on(c, BED) && !sent(c, BED) && h >= 20) {
             AlarmManager.AlarmClockInfo a = c.getSystemService(AlarmManager.class).getNextAlarmClock();
-            Coach.Bed b = Coach.bed(today, a == null ? null : Instant.ofEpochMilli(a.getTriggerTime()).atZone(z).toLocalDateTime(), days, z);
+            Coach.Bed b = Coach.bed(today, a == null ? null : Instant.ofEpochMilli(a.getTriggerTime()).atZone(z).toLocalDateTime(), Agenda.on(c) ? Agenda.early(c, today.plusDays(1), z) : null, days);
             if (b == null) prefs(c).edit().remove("bedAt").apply();
             else if (now.isBefore(b.tell)) prefs(c).edit().putString("bedAt", b.tell.withSecond(0).withNano(0).toString()).apply();
             else if (ready && now.isBefore(b.tell.plusMinutes(60))) { mark(c, BED); buzz(link, BED, Coach.bedWords(b)); }
@@ -99,12 +128,10 @@ public class Nudge extends BroadcastReceiver {
     static Smart.Digest brief(Context c, List<Body.Day> days) {
         Body.Day d = days.get(days.size() - 1); LocalDate today = d.date; ZoneId z = ZoneId.systemDefault();
         Coach.Ready r = Coach.ready(days); GymData g = TrainKt.readGym(c);
-        String key = Plan.usual(today.getDayOfWeek()); Plan.Day p = key == null ? null : Plan.day(key, Train.INSTANCE.swaps(c));
+        String key = Plan.due(today, g.getPast(), z); Plan.Day p = key == null ? null : Plan.day(key, Train.INSTANCE.swaps(c));
         double kg = -1, before = -1;
         if (p != null) { List<Plan.Lift> l = g.getBase().get(p.first().name); kg = Plan.weight(p.first(), l); before = Plan.heaviest(l); }
-        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1); Set<String> did = new HashSet<>(); boolean trained = false;
-        for (Plan.Past x : g.getPast()) { LocalDate day = Instant.ofEpochSecond(x.start).atZone(z).toLocalDate(); if (!day.isBefore(monday)) did.add(x.plan); trained |= day.equals(today); }
-        List<String> open = new ArrayList<>(); if (key == null && !did.isEmpty()) for (int i = 0; i < 5; i++) if (!did.contains(Plan.KEYS.get(i))) open.add(Plan.name(Plan.KEYS.get(i)));
+        boolean trained = Plan.trained(today, g.getPast(), z); List<String> all = Plan.open(today, g.getPast(), z), open = key == null && all.size() < 5 ? all : List.of();
         return Coach.brief(d, r, p, kg, before, trained, open);
     }
 

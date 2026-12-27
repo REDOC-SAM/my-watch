@@ -65,16 +65,17 @@ private fun level(l: Plan.Lift) = Pulse.level(l.top, l.move, l.kind, Train.age)
 // ---- the page in the bottom bar
 
 @Composable internal fun GymPage(a: MainActivity, pad: PaddingValues) {
-    val today = LocalDate.now(); val usual = Plan.usual(today.dayOfWeek)
-    var key by rememberSaveable(today.toString()) { mutableStateOf(usual ?: Plan.KEYS[0]) }
+    val today = LocalDate.now(); val gym = Live.gym; val past = gym?.past ?: emptyList(); val zone = ZoneId.systemDefault()
+    val usual = Plan.due(today, past, zone); val moved = usual != null && usual != Plan.usual(today.dayOfWeek) && !Plan.trained(today, past, zone); val open = Plan.open(today, past, zone)
+    var key by rememberSaveable(today.toString(), usual) { mutableStateOf(usual ?: Plan.KEYS[0]) }
     var changed by remember { mutableIntStateOf(0) }; var shown by remember { mutableStateOf<Plan.Move?>(null) }
-    val day = remember(key, changed, Train.id) { Plan.day(key, Train.swaps(a)) }; val gym = Live.gym
+    val day = remember(key, changed, Train.id) { Plan.day(key, Train.swaps(a)) }
     LaunchedEffect(gym) { Trend.load(a, false) } // for the line under an exercise that is stuck
     val monday = today.minusDays(today.dayOfWeek.value - 1L); val week = gym?.past?.count { dayOf(it.start) >= monday } ?: 0
     Column(Modifier.fillMaxSize().background(Bg).padding(top = pad.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(bottom = pad.calculateBottomPadding() + 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(top = 12.dp, start = 20.dp, end = 16.dp)) {
             Text("Gym", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-            Quiet((if (usual == null) "Rest day. ${if (today.dayOfWeek == DayOfWeek.SUNDAY) "Tomorrow" else "Monday"} is ${Plan.name(Plan.KEYS[0])}" else "${today.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH))} is ${Plan.name(usual)}") + if (week > 0) " · $week done this week" else "")
+            Quiet((if (usual == null && today.dayOfWeek == DayOfWeek.SATURDAY && open.size in 1..4) "Rest day. ${Plan.name(open[0])} is still open" else if (usual == null) "Rest day. ${if (today.dayOfWeek == DayOfWeek.SUNDAY) "Tomorrow" else "Monday"} is ${Plan.name(Plan.KEYS[0])}" else "${today.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH))} is ${Plan.name(usual)}" + if (moved && usual == Plan.usual(today.minusDays(1).dayOfWeek)) ", moved from yesterday" else "") + if (week > 0) " · $week done this week" else "")
         }
         if (Train.id != 0L) Running(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

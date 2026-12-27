@@ -62,6 +62,8 @@ object Live {
     var raise by mutableIntStateOf(-1); var timeout by mutableIntStateOf(-1); var dnd by mutableIntStateOf(-1); var dndNote by mutableStateOf("")
     var smartNote by mutableStateOf(""); var smartButton by mutableStateOf(""); var smartDone by mutableStateOf(true); var apps by mutableStateOf(listOf<App>())
     var faceNote by mutableStateOf(""); var faceSent by mutableIntStateOf(-1) // percent, -1 = not sending
+    var calendar by mutableStateOf(false) // just allowed
+    var callNote by mutableStateOf(""); var callsAllowed by mutableStateOf(true)
     var payNote by mutableStateOf(""); var canReadTexts by mutableStateOf(true)
     internal var today by mutableStateOf<Today?>(null)
     internal var week by mutableStateOf<Week?>(null)

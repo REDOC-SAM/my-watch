@@ -25,6 +25,8 @@ all bytes of all pieces combined with XOR.
 | `A5` | raise to wake, screen timeout, find my watch |
 | `EA` | Do Not Disturb |
 | `B0` | notifications: text (UTF-16), title, icon number |
+| `B2` | show calls at all: on or off |
+| `C0` | calls: name and number, close the call screen, message button on or off, and the watch's news about its red button |
 | `C5` `C6` | stored history: minutes (steps, heart rate, blood oxygen) and sleep stages |
 | `C7` | alarms, always the whole list of five |
 | `E0` | weather |

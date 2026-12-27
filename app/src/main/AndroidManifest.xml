@@ -5,6 +5,8 @@
     <!-- Bank texts from ICICI, HDFC and Kotak only (Cloud.readTexts). -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- A buzz ten minutes before an event, and an earlier bedtime before an early one (Agenda.java). Only read, never sent anywhere. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Lets the user confirm this is the watch's app; Android then also shows it messages that contain OTPs. -->
     <!-- Lets the phone say when you are riding, so those minutes are not counted as steps. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
@@ -19,6 +21,10 @@
     <!-- Bedtime, steps and the morning brief: without it Android may be an hour late (Nudge.java). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The watch's call screen (Ringing.java): the number that is calling. My Watch cannot pick up or end calls, only hush them. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <queries>
@@ -28,6 +34,7 @@
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.instagram.android" />
         <package android:name="com.google.android.gm" />
+        <package android:name="com.google.android.dialer" />
     </queries>
     <application android:label="My Watch" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -39,6 +46,13 @@
         </activity>
         <service android:name=".Training" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".Nudge" android:exported="false" />
+        <receiver android:name=".Widget" android:exported="false" android:label="My Watch">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
+        </receiver>
+        <receiver android:name=".Ringing" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.PHONE_STATE" /></intent-filter>
+        </receiver>
         <receiver android:name=".Rides" android:exported="false" />
         <service android:name=".Listener" android:exported="true" android:label="My Watch" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

@@ -10,7 +10,8 @@ import java.util.*;
 
 /** Android calls this for every notification on the phone, once the user allows it. Nothing it says is stored or logged; Seen keeps fingerprints of what was shown. */
 public class Listener extends NotificationListenerService {
-    static final List<String> DEFAULT_ON = List.of(Smart.SMS, "com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.google.android.gm");
+    private static final String PHONE = "com.google.android.dialer", CALENDAR = "com.google.android.calendar";
+    static final List<String> DEFAULT_ON = List.of(Smart.SMS, "com.whatsapp", "com.whatsapp.w4b", "com.instagram.android", "com.google.android.gm", PHONE);
     private static final Map<String, Integer> ICONS = Map.ofEntries(Map.entry(Smart.SMS, Protocol.ICON_SMS), Map.entry("com.whatsapp", Protocol.ICON_WHATSAPP), Map.entry("com.instagram.android", Protocol.ICON_INSTAGRAM),
             Map.entry("com.whatsapp.w4b", 52), Map.entry("com.google.android.gm", 19), Map.entry("org.telegram.messenger", 24), Map.entry("com.snapchat.android", 17), Map.entry("com.discord", 130),
             Map.entry("com.google.android.apps.nbu.paisa.user", 33), Map.entry("com.phonepe.app", 34), Map.entry("net.one97.paytm", 26));
@@ -26,7 +27,17 @@ public class Listener extends NotificationListenerService {
     static boolean isOn(Context c, String pkg) { return prefs(c).getBoolean("on:" + pkg, DEFAULT_ON.contains(pkg) || pkg.equals(TRACKER)); }
     static final String TRACKER = Settings.TRACKER_APP; // the spend tracker, if it is installed as an app
 
+    private static Listener here;
+
+    /** Android's own way for a watch app to hush a call: no ringing and vibrating for calls until it is taken back. Android also takes it back by itself if this app stops. */
+    static void hush(boolean on) {
+        Listener l = here; if (l == null) return;
+        try { if (on) l.requestListenerHints(HINT_HOST_DISABLE_CALL_EFFECTS); else l.clearRequestedListenerHints(); Log.i("MyWatch", on ? "phone hushed for this call" : "phone rings normally again"); }
+        catch (RuntimeException e) { Log.w("MyWatch", "couldn't hush the phone: " + e.getClass().getSimpleName()); }
+    }
+
     @Override public void onListenerConnected() {
+        here = this; hush(false);
         Train.wake(this); Rides.watch(this); Cloud.keepGoing(this); Nudge.begin(this); Log.i("MyWatch", "notification access on"); WatchLink.get(this).setAlways(true); catchUp(); }
 
     /** After a restart: what came in during the last two minutes may have been missed; everything older only counts as shown. */
@@ -40,11 +51,17 @@ public class Listener extends NotificationListenerService {
         finally { catchingUp = false; starting = false; }
     }
 
-    @Override public void onListenerDisconnected() { Log.i("MyWatch", "notification access off"); WatchLink.get(this).setAlways(false); }
+    @Override public void onListenerDisconnected() { if (here == this) here = null; Log.i("MyWatch", "notification access off"); WatchLink.get(this).setAlways(false); }
 
     @Override public void onNotificationPosted(StatusBarNotification s, RankingMap map) {
         try { handle(s, map); } catch (RuntimeException e) { Log.w("MyWatch", "skipped a notification: " + e.getClass().getSimpleName()); }
     }
+
+    @Override public void onNotificationRemoved(StatusBarNotification s) { if (s.getPackageName().equals(PHONE) || whatsapp(s.getPackageName())) Ringing.gone(this, s.getKey()); }
+
+    private static boolean whatsapp(String pkg) { return pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b"); }
+
+    private static boolean incoming(Notification n, String text) { return n.extras.getInt(Notification.EXTRA_CALL_TYPE, 0) == Notification.CallStyle.CALL_TYPE_INCOMING || String.valueOf(n.getChannelId()).contains("incoming_call") || text.toLowerCase(Locale.ROOT).contains("incoming"); }
 
     private void handle(StatusBarNotification s, RankingMap map) {
         Notification n = s.getNotification();
@@ -52,6 +69,22 @@ public class Listener extends NotificationListenerService {
         Bundle x = n.extras;
         boolean call = Notification.CATEGORY_CALL.equals(n.category);
         if (pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui") || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        if (call && pkg.equals(PHONE)) {
+            if (!incoming(n, str(x, Notification.EXTRA_TEXT))) { Ringing.pickedUp(this, s.getKey()); return; } // picked up
+            Ringing.seen(this, s.getKey(), str(x, Notification.EXTRA_TITLE), ""); return;
+        }
+        if (whatsapp(pkg) && !x.containsKey(Notification.EXTRA_MESSAGES)) { // a chat message that says "Ringing..." is not a call
+            int type = x.getInt(Notification.EXTRA_CALL_TYPE, 0);
+            Smart.Digest c = Smart.whatsappCall(str(x, Notification.EXTRA_TITLE), str(x, Notification.EXTRA_TEXT), type, call);
+            if (c != null) { // every step of a call ends here, so none of them also comes as a normal notification
+                Log.i("MyWatch", "whatsapp call, type " + type + (c == Smart.NOT_RINGING ? ", not an incoming one" : ", rings"));
+                if (c == Smart.NOT_RINGING) Ringing.pickedUpIn(this, pkg);
+                else if (!catchingUp && isOn(this, pkg)) Ringing.seen(this, s.getKey(), c.title, c.body); // the line for the number says WhatsApp
+                return;
+            }
+            Ringing.replaced(this, s.getKey());
+            call = false; // a missed call: one normal notification
+        }
         if (s.isOngoing() && !call) return;
         if (Notification.CATEGORY_TRANSPORT.equals(n.category) || Notification.CATEGORY_PROGRESS.equals(n.category) || Notification.CATEGORY_SERVICE.equals(n.category)) return;
         if (pkg.equals(Smart.SMS) && !catchingUp) bankText(x, n);
@@ -61,7 +94,7 @@ public class Listener extends NotificationListenerService {
         String app = name(x, pkg);
         SharedPreferences p = prefs(this);
         if (!app.equals(p.getString("name:" + pkg, null))) p.edit().putString("name:" + pkg, app).apply(); // so it can be switched on in the app
-        if (!isOn(this, pkg)) return;
+        if (!isOn(this, pkg) || pkg.equals(CALENDAR) && Agenda.on(this)) return; // the calendar gets its own, shorter buzz
 
         String title = str(x, Notification.EXTRA_TITLE), text = str(x, Notification.EXTRA_BIG_TEXT), person = "";
         if (text.isEmpty()) text = str(x, Notification.EXTRA_TEXT);
@@ -83,7 +116,7 @@ public class Listener extends NotificationListenerService {
             String chat = str(x, Notification.EXTRA_CONVERSATION_TITLE);
             if (group && !chat.isEmpty() && !pkg.equals(Smart.INSTAGRAM)) title = chat; // on Instagram this is the user's own account
         }
-        if (call && !text.toLowerCase(Locale.ROOT).contains("incoming")) return;
+        if (call && !incoming(n, text)) return;
         Smart.Digest d = Smart.digest(pkg, app, title, text, person, group);
         if (d == null) return;
 

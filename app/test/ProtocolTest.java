@@ -7,6 +7,16 @@ public class ProtocolTest {
     static byte[] h(String s) { String[] p = s.trim().split(" "); byte[] b = new byte[p.length]; for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16); return b; }
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     static void sends(byte[] made, String logged) { check(Arrays.equals(made, h(logged)), "must equal logged " + logged); check(Protocol.isAllowed(made), "must allow " + logged); }
+    /** An incoming call on the watch's own call screen. */
+    static void calls() {
+        sends(Protocol.callReminder(true), "01 b2 ab 01 01 01"); sends(Protocol.callReminder(false), "01 b2 ab 01 01 00"); sends(Protocol.CALL_PICKED_UP, "01 c0 ab 05 01 01"); sends(Protocol.NO_QUICK_MESSAGES, "01 c0 ab 09 01 00");
+        check(!Protocol.cutCall(h("01 c0 ac 03 01 00")) && !Protocol.cutCall(h("01 c0 ac 03")), "not a cut");
+        check(Protocol.isAllowed(Protocol.call(true, "Al", "WhatsApp", 244)[0]) && Protocol.isAllowed(Protocol.call(false, "Al", "WhatsApp", 244)[0]), "a WhatsApp call");
+        check(Protocol.call(true, "", "123", 244) == null && Protocol.call(true, "A", "", 244) == null, "needs name and number");
+        for (int max : new int[]{60, 100, 185, 244}) { byte[] f = Protocol.call(true, "N".repeat(90), "+911234567890123456789012", max)[0]; check(f.length <= max && Protocol.isAllowed(f), "call fits in " + max); }
+        for (String no : new String[]{"01 c0 ab ab", "01 c0 ab ab 00", "01 c0 ab ab 00 ab 01 02 00 41", "01 c0 ab ab 00 ab 02 02 00 41 ab 03 02 00 31", "01 c0 ab ab 00 ab 05 02 00 41 ab 06 02 00 31", "01 c0 ab ab 00 ab 01 02 00 41 ab 02 02 00",
+                "01 c0 ab 05 01 00", "01 c0 ab 03 01 01", "01 c0 ab 09 01 01", "01 b2 ab 01 01 02"}) check(!Protocol.isAllowed(h(no)), "must block " + no);
+    }
     public static void main(String[] a) throws Exception {
         // commands: byte for byte what the official app sent
         sends(Protocol.ASK_BATTERY, "01 a4 aa 16"); sends(Protocol.ASK_RAISE, "01 a5 aa 06"); sends(Protocol.ASK_TIMEOUT, "01 a5 aa 09"); sends(Protocol.ASK_DND, "01 ea aa 01");
@@ -32,6 +42,9 @@ public class ProtocolTest {
         check(Protocol.isReplyTo(Protocol.FIND_WATCH, h("01 a5 ab 04")) && !Protocol.isReplyTo(Protocol.FIND_WATCH, h("01 a5 ac 05 01 01")), "find reply");
         for (String bad : new String[]{"01", "01 a4 aa 16", "01 a4 aa 16 06 01 01", "01 a4 aa 16 03 01 01 ff", "01 a4 aa aa fd dc", "01 a5 aa 08 01 02", "01 a5 aa 06", "01 ea aa 01 08 01 01 17 00 07 00 00 00", "01 ea aa 01 08 00 00 18 00 07 00 00 00"})
             check(Protocol.battery(h(bad)) == -1 && Protocol.raise(h(bad)) == -1 && Protocol.timeout(h(bad)) == -1 && Protocol.dndMode(h(bad)) == -1, "must ignore " + bad);
+        sends(Protocol.clock(0x6b30ab8cL), "01 a3 01 04 6b 30 ab 8c 10 02 85 32"); // the clock, only for India's time zone
+        check(Protocol.isReplyTo(Protocol.clock(0x6b30ab8cL), h("01 a3 01 04 6b 30 ab 8c 10 02 85 32")), "clock reply");
+        for (String no : new String[]{"01 a3 01 04 6b 30 ab 8c 10 02 85 33", "01 a3 01 04 00 00 00 05 10 02 85 32", "01 a3 04 01 03 08 01 01", "01 a3 01 04 6b 30 ab 8c"}) check(!Protocol.isAllowed(h(no)), "must block " + no);
         // never sendable
         for (String no : new String[]{"01 e7 ab 03 01 01", "01 e7 ab 01", "01 e7 ab 02 01 01", "01 c8 ab 03", "01 a5 ab 04 01 00", "01 a4 aa aa", "01 a5 ab 08 01 14", "01 a5 ab 01 01 02", "01 a5 ab 02 01 01",
                 "01 ea ab 01 08 01 01 17 00 07 00 00 00", "01 ea ab 01 08 00 01 19 00 07 00 00 00", "01 ea ab 01 08 00 01 17 00 07 00 00", "01"})
@@ -47,6 +60,7 @@ public class ProtocolTest {
         check(Protocol.isAllowed(Protocol.notification("x", "", 4, 244)[0]), "empty text");
         check(Protocol.isReplyTo(n[0], h("01 b0 ab ab 00")) && Protocol.isReplyTo(n[1], h("01 b0 ab ab fd 0c")) && !Protocol.isReplyTo(n[1], h("01 b0 ab ab 00")), "notification replies");
         for (String no : new String[]{"01 b0 ab ab", "01 b0 ab ab 00", "01 b0 ab ab 01 ab 03 01 41", "01 b0 ab ab 00 ab 03 04 00 48", "01 b0 ab ab fd", data + " 00"}) check(!Protocol.isAllowed(h(no)), "must block " + no);
+        calls();
         check(Protocol.second(1)[1][5] == 0x74 && Protocol.isAllowed(Protocol.second(1)[1]), "second checksum");
         for (byte[] no : new byte[][]{Protocol.workout(2, 1798370452L)[0], Protocol.workout(3, 1798370452L)[0], Protocol.workout(1, 5)[0], Protocol.second(7 * 3600)[0], h("01 e5 ab ab"), h("01 e5 ab ab 00 ab 02 01 01"), h("01 e8 ab 01 00")}) check(!Protocol.isAllowed(no), "must block a made-up workout message");
         System.out.println("protocol tests passed");

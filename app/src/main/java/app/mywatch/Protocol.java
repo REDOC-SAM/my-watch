@@ -31,6 +31,12 @@ final class Protocol {
         return b;
     }
 
+    /** Sets the watch's clock, byte for byte as the official app does when it connects. Only ever seen for India (5.50 hours ahead), so only there. */
+    static byte[] clock(long now) { return java.nio.ByteBuffer.allocate(12).put(CLOCK).putInt((int) now).put(f(0x10, 0x02, 0x85, 0x32)).array(); }
+    private static final byte[] CLOCK = f(0x01, 0xA3, 0x01, 0x04);
+    static final int CLOCK_ZONE = 19800; // seconds ahead of UTC
+    private static boolean validClock(byte[] b) { return b.length == 12 && startsWith(b, CLOCK) && History.u(b, 4, 4) > 1_700_000_000L && Arrays.equals(b, clock(History.u(b, 4, 4))); }
+
     // Notification, exactly as the official app sent one: header, text (tag 3), title (7), app icon (8), vibrate (9); then a closing frame with a checksum.
     static final int ICON_SMS = 3, ICON_OTHER = 4, ICON_WHATSAPP = 7, ICON_INSTAGRAM = 13; // numbers from the official app's own table
 
@@ -48,6 +54,55 @@ final class Protocol {
         int sum = 0; for (byte b : data) sum ^= b;
         return new byte[][]{data, f(0x01, 0xB0, 0xAB, 0xAB, 0xFD, sum & 255)};
     }
+
+    // ---- incoming calls: name and number, then a closing frame with a checksum. The tags say whether it starts (1, 2) or ends (3, 4).
+
+    /** Lets the watch show calls at all. The official app sends one of these every time it connects. */
+    static byte[] callReminder(boolean on) { return f(0x01, 0xB2, 0xAB, 0x01, 0x01, on ? 1 : 0); }
+
+    /** No quick message button on the call screen. The official app sends this with 01 whenever it connects; 00 is its off. */
+    static final byte[] NO_QUICK_MESSAGES = f(0x01, 0xC0, 0xAB, 0x09, 0x01, 0x00);
+
+    /** Closes the call screen: the call was picked up on the phone. Not in the log; learned from how the official app handles it. */
+    static final byte[] CALL_PICKED_UP = f(0x01, 0xC0, 0xAB, 0x05, 0x01, 0x01);
+
+    private static final byte[] CALL = f(0x01, 0xC0, 0xAB, 0xAB), CUT = f(0x01, 0xC0, 0xAC, 0x03, 0x01, 0x01);
+
+    /** Two frames, or null if it can't be shown. The official app also cuts names at 40 and numbers at 20 characters. */
+    static byte[][] call(boolean starts, String name, String number, int maxPacket) {
+        number = number.length() > 20 ? number.substring(0, 20) : number;
+        int room = (maxPacket - 11 - 2 * number.length()) / 2;
+        name = name.isEmpty() || room < 1 ? "" : Smart.cut(name, Math.min(40, room));
+        if (name.isEmpty() || number.isEmpty()) return null;
+        byte[] a = name.getBytes(StandardCharsets.UTF_16BE), b = number.getBytes(StandardCharsets.UTF_16BE);
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        o.writeBytes(CALL); o.write(0);
+        o.writeBytes(f(0xAB, starts ? 1 : 3, a.length)); o.writeBytes(a);
+        o.writeBytes(f(0xAB, starts ? 2 : 4, b.length)); o.writeBytes(b);
+        return closed(o.toByteArray());
+    }
+
+    /** The second half of a message: must directly follow the first. */
+    static boolean isClosing(byte[] b) { return b.length == 6 && b[4] == (byte) 0xFD; }
+
+    static boolean isCall(byte[] b) { return startsWith(b, CALL); }
+
+    private static boolean validCall(byte[] b) {
+        if (b.length == 6 && b[4] == (byte) 0xFD) return true;
+        if (b.length < 8 || b[4] != 0 || b[6] != 1 && b[6] != 3) return false;
+        int i = 5;
+        for (int k = 0; k < 2; k++) {
+            if (i + 3 > b.length || b[i] != (byte) 0xAB || b[i + 1] != b[6] + k) return false;
+            int n = b[i + 2] & 255; if (n == 0 || n % 2 != 0 || n > (k == 0 ? 80 : 40)) return false;
+            if (k == 0 && i + 3 + n > b.length) return false;
+            i += 3 + n;
+            if (k == 0 && i + 1 >= b.length) return false;
+        }
+        return i == b.length;
+    }
+
+    /** The red button on the watch's call screen. */
+    static boolean cutCall(byte[] b) { return Arrays.equals(b, CUT); }
 
     static boolean isNotification(byte[] b) { return startsWith(b, f(0x01, 0xB0, 0xAB, 0xAB)); }
 
@@ -227,19 +282,20 @@ final class Protocol {
     static boolean gotWeather(byte[] b) { return b.length == 6 && startsWith(b, WEATHER) && b[4] == (byte) 0xFD; }
 
     static boolean isAllowed(byte[] b) {
-        if (validFace(b) || validFaceData(b)) return true;
+        if (validFace(b) || validFaceData(b) || validClock(b)) return true;
         if (Arrays.equals(b, ASK_ALARMS) || validAlarms(b)) return true;
         if (validStress(b) || validHistory(b) || b.length == 7 && startsWith(b, WORKOUT) || b.length == 10 && startsWith(b, BEATS) && b[9] == 0) return true;
         if (isNotification(b)) return validNotification(b);
         if (validWorkout(b)) return true;
-        for (byte[] a : new byte[][]{ASK_BATTERY, ASK_RAISE, ASK_TIMEOUT, ASK_DND, ASK_WORKOUT, FIND_WATCH, setRaise(true), setRaise(false)})
+        if (isCall(b)) return validCall(b);
+        for (byte[] a : new byte[][]{ASK_BATTERY, ASK_RAISE, ASK_TIMEOUT, ASK_DND, ASK_WORKOUT, FIND_WATCH, CALL_PICKED_UP, NO_QUICK_MESSAGES, callReminder(true), callReminder(false), setRaise(true), setRaise(false)})
             if (Arrays.equals(a, b)) return true;
         for (int t : TIMEOUTS) if (Arrays.equals(setTimeout(t), b)) return true;
         return b.length == 13 && startsWith(b, f(0x01, 0xEA, 0xAB, 0x01, 0x08)) && validDnd(b);
     }
 
     /** Every reply repeats the first four bytes of its command. */
-    static boolean isReplyTo(byte[] command, byte[] b) { return startsWith(b, Arrays.copyOf(command, isNotification(command) || startsWith(command, WORKOUT_DO) || startsWith(command, TICK) || startsWith(command, WEATHER) || startsWith(command, ALARMS) ? 5 : 4)); }
+    static boolean isReplyTo(byte[] command, byte[] b) { return startsWith(b, Arrays.copyOf(command, isNotification(command) || isCall(command) || startsWith(command, WORKOUT_DO) || startsWith(command, TICK) || startsWith(command, WEATHER) || startsWith(command, ALARMS) ? 5 : 4)); }
 
     /** Battery percent, or -1 if this is not a valid battery reply: header, length, then (tag, length, value)... tag 1 = percent. */
     static int battery(byte[] b) {

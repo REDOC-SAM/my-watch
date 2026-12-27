@@ -28,15 +28,21 @@ public class CoachTest {
         Coach.Ready e = Coach.ready(w); ok(e.level == Coach.LIGHTER && e.why.equals("Short night"), "short night");
         Plan.Day push = Plan.day("push", Map.of()), pull = Plan.day("pull", Map.of());
         Smart.Digest d = Coach.brief(w.get(3), e, push, 40, 40, false, List.of());
-        ok(d.toString().equals("[Slept 5 h 40 min] [\nPush today. Short night: bench press at 35 kg, not 40.]"), d.toString());
-        ok(Coach.brief(w.get(3), e, push, -1, -1, false, List.of()).body.endsWith("Short night: go lighter on bench press."), "first time");
+        ok(d.toString().equals("[Slept 5 h 40 min] [\nPush, go lighter\nBench press 35 kg]"), d.toString());
+        ok(Coach.brief(w.get(3), e, push, -1, -1, false, List.of()).body.equals("\nPush, go lighter\nBench press"), "first time");
         w.set(3, day("2027-03-08", "2027-03-07T23:15", "2027-03-08T06:28", 440, 76)); e = Coach.ready(w); ok(e.level == Coach.FULL, "good night");
-        ok(Coach.brief(w.get(3), e, pull, 42.5, 40, false, List.of()).body.equals("\nPull today. Lat pulldown 42.5 kg, up from 40."), "progress: " + Coach.brief(w.get(3), e, pull, 42.5, 40, false, List.of()).body);
+        ok(Coach.brief(w.get(3), e, pull, 42.5, 40, false, List.of()).body.equals("\nPull today\nLat pulldown 42.5 kg"), "progress: " + Coach.brief(w.get(3), e, pull, 42.5, 40, false, List.of()).body);
         w.set(3, day("2027-03-08", "2027-03-07T23:15", "2027-03-08T06:28", 440, 82)); e = Coach.ready(w); ok(e.level == Coach.LIGHTER && e.why.contains("7 higher"), "high heart: " + e.why);
         ok(Coach.ready(w.subList(2, 4)).level == Coach.FULL, "too few nights to compare");
-        w.set(3, day("2027-03-08", "2027-03-08T03:35", "2027-03-08T06:28", 185, 76)); ok(Coach.brief(w.get(3), Coach.ready(w), push, 40, 40, false, List.of()).body.contains("keep it light, or just walk"), "very short");
-        ok(Coach.brief(w.get(3), e, null, -1, -1, false, List.of("Pull")).body.equals("\nRest day. Pull is still open this week."), "rest day");
-        ok(Coach.brief(w.get(3), e, push, 40, 40, true, List.of()).body.equals("\nWorkout already done."), "done");
+        w.set(3, day("2027-03-08", "2027-03-08T03:35", "2027-03-08T06:28", 185, 76)); ok(Coach.brief(w.get(3), Coach.ready(w), push, 40, 40, false, List.of()).body.equals("\nGo easy today\nVery short night"), "very short");
+        ok(Coach.brief(w.get(3), e, null, -1, -1, false, List.of("pull")).body.equals("\nRest day\nPull still open"), "rest day");
+        ok(Coach.brief(w.get(3), e, push, 40, 40, true, List.of()).body.equals("\nWorkout done"), "done");
+        // two nights with a high heart rate say more than one
+        List<Body.Day> two = new ArrayList<>(List.of(day("2027-03-04", "2027-03-04T00:45", "2027-03-04T06:32", 440, 60), day("2027-03-05", "2027-03-05T00:45", "2027-03-05T06:32", 440, 60), day("2027-03-06", "2027-03-06T00:45", "2027-03-06T06:32", 440, 60), day("2027-03-07", "2027-03-07T00:45", "2027-03-07T06:32", 440, 68), day("2027-03-08", "2027-03-08T00:45", "2027-03-08T06:32", 440, 69)));
+        ok(Coach.ready(two).level == Coach.EASY && Coach.brief(two.get(4), Coach.ready(two), push, 40, 40, false, List.of()).body.equals("\nGo easy today\nHeart high for 2 nights"), "two high nights: " + Coach.ready(two).why);
+        two.set(3, day("2027-03-07", "2027-03-07T00:45", "2027-03-07T06:32", 440, 61)); ok(Coach.ready(two).level == Coach.LIGHTER, "one high night");
+        // every line of every brief fits the watch
+        for (String k : Plan.KEYS) { Plan.Day p = Plan.day(k, Map.of()); for (int lv : new int[]{Coach.FULL, Coach.LIGHTER, Coach.EASY}) { Coach.Ready q = new Coach.Ready(); q.level = lv; q.why = "Heart high for 2 nights"; for (String l : Coach.brief(w.get(3), q, p, 102.5, 40, false, List.of()).body.split("\n")) ok(l.length() <= 23, "too long: " + l); } }
         ok(Coach.brief(day("2027-03-08", null, null, 0, 0), e, push, 40, 40, false, List.of()) == null && Coach.ready(List.of()).level == Coach.FULL, "no night, no brief");
         ok(Coach.lighter(5) == 5 && Coach.lighter(20) == 17.5 && Coach.lighter(60) == 55 && Coach.lighter(10) == 10, "lighter steps");
         // awake
@@ -45,14 +51,17 @@ public class CoachTest {
         ok(!Coach.up(n, List.of(), n.start + 60, n.end + 9000), "an unlock in the middle of the night doesn't count");
         // bedtime
         List<Body.Day> days = List.of(day("2027-03-01", "2027-03-01T02:22", "2027-03-01T06:28", 200, 70), day("2027-03-02", "2027-03-01T23:59", "2027-03-02T06:29", 400, 70), day("2027-03-04", "2027-03-04T00:45", "2027-03-04T06:32", 360, 70), day("2027-03-05", "2027-03-05T01:52", "2027-03-05T09:49", 480, 70));
-        Coach.Bed b = Coach.bed(LocalDate.parse("2027-03-07"), null, days, Z);
-        ok(b.wake.equals(LocalDateTime.parse("2027-03-08T06:29")) && b.hours == 450 + 45 && b.lights.equals(LocalDateTime.parse("2027-03-07T21:59")) && b.tell.equals(LocalDateTime.parse("2027-03-07T21:29")), "bed " + b.lights + " tell " + b.tell);
-        ok(Coach.bedWords(b).toString().equals("[Bed by 9:59 pm] [\nUsually up at 6:29 am. That gives you 8 h 15 min.]"), Coach.bedWords(b).toString());
-        ok(Coach.bed(LocalDate.parse("2027-03-06"), null, days, Z) == null, "Sunday is free: nothing without an alarm");
-        ok(Coach.bed(LocalDate.parse("2027-03-06"), LocalDateTime.parse("2027-03-07T07:30"), days, Z).wake.getHour() == 7 && Coach.bed(LocalDate.parse("2027-03-06"), LocalDateTime.parse("2027-03-07T14:30"), days, Z) == null, "alarm wins; an afternoon alarm is not for waking");
-        ok(Coach.bed(LocalDate.parse("2027-03-07"), LocalDateTime.parse("2027-03-08T04:00"), days, Z).tell.equals(LocalDateTime.parse("2027-03-07T20:30")), "never before 8:30 pm");
+        Coach.Bed b = Coach.bed(LocalDate.parse("2027-03-07"), null, null, days);
+        ok(b.wake.equals(LocalDateTime.parse("2027-03-08T06:00")) && b.lights.equals(LocalDateTime.parse("2027-03-07T22:00")) && b.tell.equals(LocalDateTime.parse("2027-03-07T21:30")), "after short nights " + b.lights + " tell " + b.tell);
+        b = Coach.bed(LocalDate.parse("2027-03-07"), null, null, two); ok(b.lights.equals(LocalDateTime.parse("2027-03-07T22:30")) && b.tell.equals(LocalDateTime.parse("2027-03-07T22:00")), "usual " + b.lights);
+        ok(Coach.bedWords(b).toString().equals("[Bed by 10:30 pm] [\nUp at 6:00 am]"), Coach.bedWords(b).toString());
+        ok(Coach.bed(LocalDate.parse("2027-03-07"), null, LocalDateTime.parse("2027-03-08T06:30"), two).wake.equals(LocalDateTime.parse("2027-03-08T05:15")) && Coach.bed(LocalDate.parse("2027-03-07"), null, LocalDateTime.parse("2027-03-08T07:45"), two).wake.getHour() == 6 && Coach.bed(LocalDate.parse("2027-03-06"), null, LocalDateTime.parse("2027-03-07T07:45"), two).wake.getMinute() == 30, "early events");
+        ok(Coach.event("Weekly catch-up with everyone from the whole team", LocalTime.of(10, 30), 10).toString().equals("[In 10 min] [\nWeekly catch-up with everyone from the\u2026\n10:30 am]"), "event " + Coach.event("Weekly catch-up with everyone from the whole team", LocalTime.of(10, 30), 10));
+        ok(Coach.bed(LocalDate.parse("2027-03-06"), null, null, days) == null, "Sunday is free: nothing without an alarm");
+        ok(Coach.bed(LocalDate.parse("2027-03-06"), LocalDateTime.parse("2027-03-07T07:30"), null, days).wake.getHour() == 7 && Coach.bed(LocalDate.parse("2027-03-06"), LocalDateTime.parse("2027-03-07T14:30"), null, days) == null, "alarm wins; an afternoon alarm is not for waking");
+        ok(Coach.bed(LocalDate.parse("2027-03-07"), LocalDateTime.parse("2027-03-08T04:00"), null, days).tell.equals(LocalDateTime.parse("2027-03-07T20:30")), "never before 8:30 pm");
         // steps, money
-        ok(Coach.steps(4800, 6000, 100).toString().equals("[1,200 steps left] [\nAbout 12 min of walking and today\u2019s goal is done.]"), "steps " + Coach.steps(4800, 6000, 100));
+        ok(Coach.steps(4800, 6000, 100).toString().equals("[1,200 steps left] [\nWalk 12 min]"), "steps " + Coach.steps(4800, 6000, 100));
         ok(Coach.steps(6000, 6000, 100) == null && Coach.steps(3000, 6000, 100) == null, "not when done or far off");
         ok(Coach.paid(45000, "SWIGGY", 1800).toString().equals("[\u20b9450 paid] [\n\u20b91,800 left today\nto SWIGGY]") && Coach.paid(45000, "X", -120).body.startsWith("\n\u20b9120 over for today"), "paid");
         System.out.println("coach tests passed");

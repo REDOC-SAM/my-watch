@@ -122,6 +122,22 @@ final class WatchLink {
         return true;
     }
 
+    /** For a call: goes out before everything that waits, but never between the two halves of another message. The answer is for the last one. */
+    void urgent(Answer a, byte[]... frames) {
+        if (writeTo == null) { if (a != null) a.got(null); return; }
+        for (byte[] f : frames) if (!Protocol.isAllowed(f)) { if (a != null) a.got(null); return; }
+        List<byte[]> first = new ArrayList<>();
+        while (!queue.isEmpty() && (hurry > 0 || Protocol.isClosing(queue.peek()))) { first.add(queue.poll()); if (hurry > 0) hurry--; }
+        hurry = first.size() + frames.length;
+        if (a != null) answers.put(frames[frames.length - 1], a);
+        first.addAll(List.of(frames));
+        for (int i = first.size() - 1; i >= 0; i--) queue.addFirst(first.get(i));
+        next();
+    }
+    private int hurry; // how many at the front of the queue are urgent
+
+    int maxPacket() { return maxPacket; }
+
     /** Whether this message fits in one packet on this connection. */
     boolean fits(byte[] frame) { return frame.length <= maxPacket; }
 
@@ -133,7 +149,7 @@ final class WatchLink {
 
     private void next() {
         if (job != null || waiting != null || gatt == null || writeTo == null || queue.isEmpty()) return;
-        waiting = queue.poll();
+        waiting = queue.poll(); if (hurry > 0) hurry--;
         pieces.clear();
         int r = gatt.writeCharacteristic(writeTo, waiting, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
         if (!Protocol.isSecond(waiting)) Log.i(TAG, "sent " + safe(waiting) + " result " + r);
@@ -175,7 +191,7 @@ final class WatchLink {
         if (c != null && Protocol.isSecond(c)) { next(); return; } // the next second brings a new one
         if (c != null && !retried && c != Protocol.FIND_WATCH) { // now and then a message gets lost: try once more
             Log.w(TAG, "no reply, retrying");
-            queue.addFirst(c);
+            queue.addFirst(c); if (hurry > 0 || Protocol.isCall(c)) hurry++;
             retried = true;
             next();
             return;
@@ -190,7 +206,7 @@ final class WatchLink {
         main.removeCallbacks(tooSlow);
         main.removeCallbacks(noReply);
         if (job != null) job.fail("The connection dropped. Try again.");
-        writeTo = null; waiting = null; retried = false; queue.clear();
+        writeTo = null; waiting = null; retried = false; queue.clear(); hurry = 0;
         if (gatt != null) { gatt.disconnect(); gatt.close(); gatt = null; }
         List<Answer> open = new ArrayList<>(answers.values());
         answers.clear();
@@ -210,11 +226,20 @@ final class WatchLink {
         main.removeCallbacks(tooSlow);
         retries = 0;
         set(State.READY, null);
+        setClock();
         long now = SystemClock.elapsedRealtime();
         for (Note n; (n = held.poll()) != null; ) if (now - n.at < 120000) notify(n.title, n.body, n.icon);
+        Ringing.onReady(ctx);
         Train.onReady();
         FaceData.again(ctx);
         Sync.start(ctx, this);
+    }
+
+    private long clockAt; // elapsed time
+    /** The watch's clock drifts a little; the official app corrected it at every connection. Twice a day is plenty, and only while nothing else is waiting. */
+    void setClock() {
+        if (!free() || clockAt > 0 && SystemClock.elapsedRealtime() - clockAt < 12 * 3600_000L || java.time.ZonedDateTime.now().getOffset().getTotalSeconds() != Protocol.CLOCK_ZONE) return;
+        if (send(Protocol.clock(System.currentTimeMillis() / 1000))) clockAt = SystemClock.elapsedRealtime();
     }
 
     /** Runs on the main thread, and only if the event belongs to the current connection. */
@@ -269,6 +294,7 @@ final class WatchLink {
                 if (Protocol.workoutEnded(v)) { Log.i(TAG, "a workout just ended"); Train.onWatchEnded(); Sync.soon(ctx, WatchLink.this); return; }
                 if (Protocol.workoutNews(v) >= 0) { Log.i(TAG, "workout on the watch: " + Protocol.workoutNews(v)); Train.onPaused(Protocol.workoutNews(v)); return; }
                 if (Protocol.liveHeart(v) >= 0) { Train.onHeart(Protocol.liveHeart(v)); return; }
+                if (Protocol.cutCall(v)) { Log.i(TAG, "red button on the watch"); Ringing.cut(ctx); return; }
                 Answer a = waiting == null ? null : answers.get(waiting);
                 if (a != null) {
                     if (!Protocol.isReplyTo(waiting, v)) return;
@@ -305,6 +331,7 @@ final class WatchLink {
     /** For the log: never shows what a notification says. */
     private static String safe(byte[] b) {
         if (Protocol.isNotification(b) && b.length > 6) return "notification, " + b.length + " bytes";
+        if (Protocol.isCall(b) && b.length > 6) return "call, " + b.length + " bytes";
         if (b.length > 6 && b[1] == (byte) 0xC7) return "alarms, " + b.length + " bytes";
         StringBuilder s = new StringBuilder();
         for (byte x : b) s.append(String.format("%02x ", x));
