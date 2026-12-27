@@ -21,7 +21,7 @@ public class Ringing extends BroadcastReceiver {
     private static final String TAG = "MyWatch";
     private static final Handler main = new Handler(Looper.getMainLooper());
 
-    private static final class Call { String key, name = "", number = ""; boolean asked, screen, closed, hushed, practice; }
+    private static final class Call { String key, saved, name = "", number = ""; boolean asked, screen, closed, hushed, practice; }
     private static Call now;  // rings at this moment
     private static Call last; // the one before
     private static long ended; // elapsed time
@@ -30,7 +30,7 @@ public class Ringing extends BroadcastReceiver {
     interface News { void say(String s); }
     static News news;
 
-    static final String[] NEEDS = {Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG};
+    static final String[] NEEDS = {Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS};
     private static boolean may(Context c, String p) { return c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
     static boolean allowed(Context c) { for (String p : NEEDS) if (!may(c, p)) return false; return true; }
 
@@ -74,7 +74,11 @@ public class Ringing extends BroadcastReceiver {
         Call k = now;
         if (key != null) k.key = key;
         if (!name.isEmpty()) k.name = name;
-        if (!number.isEmpty()) k.number = number;
+        if (!number.isEmpty() && !number.equals(k.number)) {
+            k.number = number;
+            String saved = saved(c, number); if (saved != null) k.saved = saved;
+        }
+        if (k.saved != null) k.name = k.saved;
         if (!k.name.isEmpty() && !k.number.isEmpty()) show(c, k);
     }
 
@@ -98,6 +102,17 @@ public class Ringing extends BroadcastReceiver {
         k.screen = true;
         l.urgent(null, Protocol.callReminder(true), Protocol.NO_QUICK_MESSAGES, f[0]);
         l.urgent(r -> { if (r == null && now == k) { Log.w(TAG, "the call screen didn't arrive"); k.screen = false; plain(c, k); } }, f[1]);
+    }
+
+    /** The name in the contact book, or null. The phone's own notification can show the name the network sends, which is the one the SIM is registered to. */
+    private static String saved(Context c, String number) {
+        if (!may(c, Manifest.permission.READ_CONTACTS) || !number.matches("[+*#\\d][\\d *#()-]{2,}")) return null;
+        try (android.database.Cursor q = c.getContentResolver().query(android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)),
+                new String[]{android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+            String n = q != null && q.moveToFirst() ? q.getString(0) : null;
+            Log.i(TAG, "caller in the contact book: " + (n != null));
+            return n == null || n.isBlank() ? null : n.trim();
+        } catch (RuntimeException e) { Log.w(TAG, "contacts: " + e.getClass().getSimpleName()); return null; }
     }
 
     private static String who(Call k) { String s = Smart.call(k.name).title; return k.name.isEmpty() || s.equals("Unknown number") ? k.number : s; }

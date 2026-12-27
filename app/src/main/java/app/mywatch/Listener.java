@@ -68,7 +68,7 @@ public class Listener extends NotificationListenerService {
         String pkg = s.getPackageName();
         Bundle x = n.extras;
         boolean call = Notification.CATEGORY_CALL.equals(n.category);
-        if (pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui") || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        if (pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui") || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 && !call) return; // a summary repeats what is shown already, but WhatsApp marks its calls as one too
         if (call && pkg.equals(PHONE)) {
             if (!incoming(n, str(x, Notification.EXTRA_TEXT))) { Ringing.pickedUp(this, s.getKey()); return; } // picked up
             Ringing.seen(this, s.getKey(), str(x, Notification.EXTRA_TITLE), ""); return;

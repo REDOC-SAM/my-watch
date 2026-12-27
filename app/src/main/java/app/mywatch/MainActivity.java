@@ -136,7 +136,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         }
         if (code == 7) {
             live.setCallsAllowed(Ringing.allowed(this));
-            if (!Ringing.allowed(this)) Toast.makeText(this, "Allow \u201cPhone\u201d and \u201cCall logs\u201d for My Watch in Settings to see calls on your watch.", Toast.LENGTH_LONG).show();
+            if (!Ringing.allowed(this)) Toast.makeText(this, "Allow \u201cPhone\u201d, \u201cCall logs\u201d and \u201cContacts\u201d for My Watch in Settings to see calls on your watch.", Toast.LENGTH_LONG).show();
             return;
         }
         if (code == 6) {
